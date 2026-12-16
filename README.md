@@ -1,11 +1,11 @@
 # Muqadas Latif | DevOps Portfolio
 
-A personal portfolio website built with Node.js (Express), deployed to a Windows Server by a Jenkins pipeline. PM2 keeps the app running and IIS forwards web requests to it.
+A personal portfolio website built with Node.js (Express), deployed to a Windows environment by a Jenkins pipeline. PM2 keeps the app running and IIS forwards web requests to it.
 
 ## Pipeline Overview
 
 ```
-Developer -> GitHub -> Jenkins -> Windows Server
+Developer -> GitHub -> Jenkins -> Windows
  (git push)  (webhook) (install, copy, restart)
 
 Browser -> IIS (port 8083) -> Node.js app managed by PM2 (port 3000)
@@ -69,7 +69,7 @@ git push
 - `git commit -m "Your message"` saves the staged changes (`-m` = message).
 - `git push` uploads the commits to GitHub.
 
-## 3. Prepare the Server (one time)
+## 3. Prepare the Windows Environment (one time)
 
 Install:
 
@@ -98,11 +98,11 @@ The `Jenkinsfile` expects PM2 in `C:\Users\dell\AppData\Roaming\npm`. Change thi
 
 ## 4. Jenkins Job (one time)
 
-1. **New Item**, name it `NodeJS-Website-CICD-Windows-Server`, choose **Pipeline**, click **OK**.
+1. **New Item**, name it `NodeJS-Website-CICD-Windows`, choose **Pipeline**, click **OK**.
 2. Under **Pipeline**, set:
    - **Definition:** Pipeline script from SCM
    - **SCM:** Git
-   - **Repository URL:** `https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows-Server.git`
+   - **Repository URL:** `https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows.git`
    - **Branch:** `*/main`
    - **Script Path:** `Jenkinsfile`
 3. Under **Triggers**, tick **GitHub hook trigger for GITScm polling**.
@@ -132,7 +132,7 @@ pipeline {
         stage('Checkout Code') {
             steps {
                 git branch: 'main',
-                url: 'https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows-Server.git'
+                url: 'https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows.git'
             }
         }
 
@@ -145,7 +145,7 @@ pipeline {
         stage('Deploy Files') {
             steps {
                 bat '''
-                xcopy "%WORKSPACE%\\*" "C:\\inetpub\\wwwroot\\NodeJS-Website-CICD-Windows-Server\\" /E /I /Y
+                xcopy "%WORKSPACE%\\*" "C:\\inetpub\\wwwroot\\NodeJS-Website-CICD-Windows\\" /E /I /Y
                 '''
             }
         }
@@ -176,7 +176,7 @@ pipeline {
 
 `npm install` installs the packages listed in `package.json`.
 
-`xcopy "%WORKSPACE%\*" "C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server\" /E /I /Y`
+`xcopy "%WORKSPACE%\*" "C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows\" /E /I /Y`
 
 | Part | Meaning |
 |---|---|
@@ -193,14 +193,14 @@ In the `Jenkinsfile`, `\\` is written for a single `\`.
 
 `pm2 restart NodeJS-Website-Portfolio` restarts the app registered in PM2 under that name.
 
-## 6. First Run and IIS Site (one time)
+## 6. First Run and IIS Website Configuration (one time)
 
-**a. Copy the files:** the first build copies the project to the server. The **Restart Application** stage stays red until the app is started in the next step.
+**a. Copy the files:** the first build copies the project files to the IIS website directory. The **Restart Application** stage stays red until the app is started in the next step.
 
 **b. Start the app** (Command Prompt as Administrator, using the same Windows account and PM2 home that Jenkins uses):
 
 ```bat
-cd /d C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server
+cd /d C:\inetpub\NodeJS-Website-CICD-Windows
 pm2 start server.js --name NodeJS-Website-Portfolio
 pm2 save
 ```
@@ -213,11 +213,11 @@ pm2 save
 **c. Create the site** in **IIS Manager**:
 
 1. Right-click **Sites** and choose **Add Website**.
-2. Enter a **Site name**, set **Physical path** to `C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server`, set **Port** to `8083`, and click **OK**.
+2. Enter a **Site name**, set **Physical path** to `C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows`, set **Port** to `8083`, and click **OK**.
 
-**d. Enable the ARR proxy** (once for the whole server):
+**d. Enable the ARR proxy** (Once at the IIS Server Level):
 
-1. In **IIS Manager**, click the **server name** on the left.
+1. In **IIS Manager**, click the **computer name** on the left.
 2. Double-click **Application Request Routing Cache**.
 3. Click **Server Proxy Settings** on the right.
 4. Tick **Enable proxy** and click **Apply**.
@@ -239,7 +239,7 @@ You don't need to write `web.config` by hand. IIS Manager creates it when you sa
 
 If the **NodeProxy** rule is already listed, just check these values.
 
-IIS saves the rule in `web.config` in the site folder. Add that file to the GitHub project, because each deployment replaces the server's copy with the one from GitHub.
+IIS saves the rule in `web.config` in the site folder. Add that file to the GitHub project, because each deployment replaces the existing copy in the IIS website directory with the one from GitHub.
 
 ## 7. Deploy and Check
 
