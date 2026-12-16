@@ -1,33 +1,38 @@
 # Muqadas Latif | DevOps Portfolio
 
-A personal portfolio website served by a small Node.js (Express) server, deployed automatically to a Windows IIS server with a Jenkins pipeline.
+A personal portfolio website built with Node.js (Express), deployed to a Windows Server by a Jenkins pipeline. PM2 keeps the app running and IIS forwards web requests to it.
 
 ## Pipeline Overview
 
 ```
-Developer -> GitHub -> Jenkins -> IIS (Windows Server)
- (git push)  (code)   (build + copy)  (serves the site)
+Developer -> GitHub -> Jenkins -> Windows Server
+ (git push)  (webhook) (install, copy, restart)
+
+Browser -> IIS (port 8083) -> Node.js app managed by PM2 (port 3000)
 ```
 
 ## Technologies
 
 | Tool | Purpose |
 |---|---|
-| Node.js and npm | Run the app locally and install packages |
-| Express | Small web server (`server.js`) |
-| HTML and CSS | The portfolio page (`public/`) |
+| Node.js 24 and npm | Run the app and install packages |
+| Express | Web server (`server.js`) |
+| HTML, CSS and JavaScript | The portfolio page (`public/`) |
 | Git and GitHub | Source code storage |
 | Jenkins | CI/CD pipeline |
-| IIS | Web server that serves the deployed site |
+| PM2 | Keeps the Node.js app running and restarts it |
+| IIS (URL Rewrite + ARR) | Reverse proxy in front of the app |
 
 ## Project Structure
 
 ```
 .
 ├── public/            # Website files (index.html, style.css, script.js)
-├── server.js          # Node.js server (local use)
+├── server.js          # Node.js server
+├── web.config         # IIS reverse proxy rule
 ├── package.json       # Project details and packages
 ├── package-lock.json  # Exact package versions
+├── Dockerfile         # Container build file
 ├── Jenkinsfile        # Pipeline definition
 └── README.md
 ```
@@ -43,10 +48,10 @@ npm ci
 node server.js
 ```
 
-- `npm ci` installs the exact packages listed in `package-lock.json`.
-- `node server.js` starts the website.
+- `npm ci` (`ci` = clean install) installs the exact packages listed in `package-lock.json`.
+- `node server.js` starts the website (`node` runs the file `server.js`).
 
-Open **http://localhost:3000** (use the port shown in the terminal if different). Press **Ctrl+C** to stop.
+Open **http://localhost:3000**. Press **Ctrl+C** to stop.
 
 ## 2. Push to GitHub
 
@@ -59,20 +64,37 @@ git commit -m "Your message"
 git push
 ```
 
+- `git status` shows which files changed.
+- `git add .` stages the changes (`.` = everything in the current folder).
+- `git commit -m "Your message"` saves the staged changes (`-m` = message).
+- `git push` uploads the commits to GitHub.
+
 ## 3. Prepare the Server (one time)
 
-**Jenkins machine:**
-- Node.js (LTS, Windows installer) installed
-- Git for Windows installed, with `C:\Program Files\Git\bin` in the system Path (the pipeline uses `sh`)
-- Jenkins restarted after installing both
+Install:
 
-**IIS folder** (PowerShell as Administrator):
+- Git for Windows
+- Jenkins, with the **NodeJS** plugin
+- PM2
+- ngrok (gives GitHub a public address for Jenkins)
+- IIS (**Turn Windows features on or off** > **Internet Information Services**)
+- The **URL Rewrite** and **Application Request Routing (ARR)** modules, using their installers from Microsoft
 
-```powershell
-New-Item -ItemType Directory -Path C:\inetpub\MyPortfolio-NodeJS
+Close and reopen **IIS Manager** after installing the modules.
+
+In **Manage Jenkins > Tools > NodeJS installations**, add Node.js 24 with the name `NodeJS-24`. The name must match the `Jenkinsfile`.
+
+Install PM2 (Command Prompt):
+
+```bat
+npm install -g pm2
 ```
 
-The pipeline copies the project into this folder.
+- `npm install` downloads a package.
+- `-g` installs it globally, so the command works from any folder.
+- `pm2` is the package name.
+
+The `Jenkinsfile` expects PM2 in `C:\Users\dell\AppData\Roaming\npm`. Change this path if your Windows user is different.
 
 ## 4. Jenkins Job (one time)
 
@@ -81,68 +103,151 @@ The pipeline copies the project into this folder.
    - **Definition:** Pipeline script from SCM
    - **SCM:** Git
    - **Repository URL:** `https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows-Server.git`
-   - **Credentials:** `github-pat`
    - **Branch:** `*/main`
    - **Script Path:** `Jenkinsfile`
-3. Click **Save**.
+3. Under **Triggers**, tick **GitHub hook trigger for GITScm polling**.
+4. Click **Save**, then click **Build Now** once.
 
-The job name must match the workspace folder used in the `Jenkinsfile` copy path.
+**GitHub webhook:** with ngrok running, go to the repository's **Settings > Webhooks > Add webhook**:
+
+- **Payload URL:** `https://<your-ngrok-address>/github-webhook/`
+- **Content type:** `application/json`
+- **Event:** **Just the push event**
+
+After this, every push to `main` starts the pipeline automatically.
 
 ## 5. Jenkinsfile
 
 ```groovy
 pipeline {
-  agent any
 
-  stages {
-    stage ('Checkout') {
-      steps {
-        checkout scm
-      }
+    agent any
+
+    tools {
+        nodejs "NodeJS-24"
     }
 
-    stage ('Install') {
-      steps {
-        sh 'npm ci --omit=dev'
-      }
-    }
+    stages {
 
-    stage ('Deploy') {
-      steps {
-        sh 'cp -r C:/Windows/system32/config/systemprofile/AppData/Local/Jenkins/.jenkins/workspace/NodeJS-Website-CICD-Windows-Server/* C:/inetpub/MyPortfolio-NodeJS/'
-      }
+        stage('Checkout Code') {
+            steps {
+                git branch: 'main',
+                url: 'https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows-Server.git'
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                bat 'npm install'
+            }
+        }
+
+        stage('Deploy Files') {
+            steps {
+                bat '''
+                xcopy "%WORKSPACE%\\*" "C:\\inetpub\\wwwroot\\NodeJS-Website-CICD-Windows-Server\\" /E /I /Y
+                '''
+            }
+        }
+
+        stage('Restart Application') {
+            steps {
+                bat '''
+                set "PATH=%PATH%;C:\\Users\\dell\\AppData\\Roaming\\npm"
+                pm2 restart NodeJS-Website-Portfolio
+                '''
+            }
+        }
+
     }
-  }
 }
 ```
 
 | Stage | What it does |
 |---|---|
-| Checkout | Downloads the code from GitHub |
-| Install | Installs the packages (`--omit=dev` skips development-only packages) |
-| Deploy | Copies the project into the IIS folder |
+| Checkout Code | Downloads the `main` branch from GitHub |
+| Install Dependencies | Installs the packages |
+| Deploy Files | Copies the workspace into the IIS folder |
+| Restart Application | Restarts the app in PM2 so it loads the new code |
 
-## 6. Create the IIS Site (one time, after the first build)
+### Commands explained
 
-The first build creates the `public` folder inside the IIS folder. Then, in **IIS Manager**:
+`bat` runs a Windows command from Jenkins.
 
-1. Right-click **Sites**, choose **Add Website**.
-2. Fill in:
-   - **Site name:** `MyPortfolio-NodeJS`
-   - **Physical path:** `C:\inetpub\MyPortfolio-NodeJS\public`
-   - **Port:** `8083`
-   - **Host name:** leave empty
-3. Open **Application Pools**, select `MyPortfolio-NodeJS`, click **Basic Settings**, and set **.NET CLR version** to **No Managed Code**.
+`npm install` installs the packages listed in `package.json`.
 
-IIS serves the `public` folder as a static site, so it needs no Node.js or `web.config`.
+`xcopy "%WORKSPACE%\*" "C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server\" /E /I /Y`
+
+| Part | Meaning |
+|---|---|
+| `xcopy` | Copies files and folders |
+| `"%WORKSPACE%\*"` | Source: everything in the Jenkins job folder |
+| `"C:\inetpub\...\"` | Destination folder |
+| `/E` | Includes all subfolders, even empty ones |
+| `/I` | Treats the destination as a folder |
+| `/Y` | Overwrites files without asking |
+
+In the `Jenkinsfile`, `\\` is written for a single `\`.
+
+`set "PATH=%PATH%;C:\Users\dell\AppData\Roaming\npm"` adds the PM2 folder to the search path for this step. `set` assigns a variable, `%PATH%` is the current value, and `;` separates folders.
+
+`pm2 restart NodeJS-Website-Portfolio` restarts the app registered in PM2 under that name.
+
+## 6. First Run and IIS Site (one time)
+
+**a. Copy the files:** the first build copies the project to the server. The **Restart Application** stage stays red until the app is started in the next step.
+
+**b. Start the app** (Command Prompt as Administrator, using the same Windows account and PM2 home that Jenkins uses):
+
+```bat
+cd /d C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server
+pm2 start server.js --name NodeJS-Website-Portfolio
+pm2 save
+```
+
+- `cd /d <folder>` changes the folder (`/d` also changes the drive).
+- `pm2 start server.js` starts the app in the background.
+- `--name NodeJS-Website-Portfolio` gives it the name the pipeline restarts.
+- `pm2 save` saves the process list so it can be restored with `pm2 resurrect`.
+
+**c. Create the site** in **IIS Manager**:
+
+1. Right-click **Sites** and choose **Add Website**.
+2. Enter a **Site name**, set **Physical path** to `C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows-Server`, set **Port** to `8083`, and click **OK**.
+
+**d. Enable the ARR proxy** (once for the whole server):
+
+1. In **IIS Manager**, click the **server name** on the left.
+2. Double-click **Application Request Routing Cache**.
+3. Click **Server Proxy Settings** on the right.
+4. Tick **Enable proxy** and click **Apply**.
+
+**e. Create the URL Rewrite rule:**
+
+You don't need to write `web.config` by hand. IIS Manager creates it when you save the rule.
+
+1. Click your site under **Sites**.
+2. Double-click **URL Rewrite**, then click **Add Rule(s)**.
+3. Choose **Blank rule** under **Inbound rules** and click **OK**.
+4. Fill in:
+   - **Name:** `NodeProxy`
+   - **Pattern:** `(.*)`
+   - **Action type:** `Rewrite`
+   - **Rewrite URL:** `http://localhost:3000/{R:1}`
+   - Tick **Stop processing of subsequent rules**
+5. Click **Apply**.
+
+If the **NodeProxy** rule is already listed, just check these values.
+
+IIS saves the rule in `web.config` in the site folder. Add that file to the GitHub project, because each deployment replaces the server's copy with the one from GitHub.
 
 ## 7. Deploy and Check
 
-1. Click **Build Now** in Jenkins. All stages should turn green.
+1. Push a change to GitHub. Jenkins starts the build automatically, and all stages should turn green.
 2. Open **http://localhost:8083**. Press **Ctrl+F5** if an old page shows.
+3. Open **http://localhost:8083/api/status**. Seeing `hostname` and `timestamp` means IIS is forwarding requests to the Node.js app.
 
-**For later changes:** edit files, then `git add .`, `git commit -m "..."`, `git push`, then **Build Now**.
-
+**For later changes:** edit files, then `git add .`, `git commit -m "..."`, `git push`. Jenkins deploys the change automatically.
 
 ## Author
 
