@@ -11,7 +11,7 @@ pipeline {
         stage('Checkout Code') {
             steps {
                 git branch: 'main',
-                url: 'https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows-Server.git'
+                url: 'https://github.com/MuqadasLatif/NodeJS-Website-CICD-Windows.git'
             }
         }
 
@@ -24,7 +24,7 @@ pipeline {
         stage('Deploy Files') {
             steps {
                 bat '''
-                xcopy "%WORKSPACE%\\*" "C:\\inetpub\\wwwroot\\NodeJS-Website-CICD-Windows-Server\\" /E /I /Y
+                xcopy "%WORKSPACE%\\*" "C:\\inetpub\\wwwroot\\NodeJS-Website-CICD-Windows\\" /E /I /Y
                 '''
             }
         }
