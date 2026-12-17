@@ -200,7 +200,7 @@ In the `Jenkinsfile`, `\\` is written for a single `\`.
 **b. Start the app** (Command Prompt as Administrator, using the same Windows account and PM2 home that Jenkins uses):
 
 ```bat
-cd /d C:\inetpub\NodeJS-Website-CICD-Windows
+cd /d C:\inetpub\wwwroot\NodeJS-Website-CICD-Windows
 pm2 start server.js --name NodeJS-Website-Portfolio
 pm2 save
 ```
